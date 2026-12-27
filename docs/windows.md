@@ -187,6 +187,25 @@ hushmic-1.1.0-windows-x86_64\
   assets\models\dpdfnet2_48khz_hr.onnx
 ```
 
+## Where the zip comes from
+
+The zip is built by [.github/workflows/windows.yml](../.github/workflows/windows.yml)
+for every change that touches the port, and attached to a release by the same
+workflow when it is started by hand with a tag:
+
+```bash
+gh workflow run windows.yml --ref main -f tag=windows-portable-v1.1.0
+```
+
+Windows releases use a `windows-portable-v<version>` tag, deliberately not a
+`v<version>` one: tags starting with `v` run the Linux release pipeline (the
+`.deb`, AppImage and tarball), and a Windows-only release should not start, or
+join, that. The first one is `windows-portable-v1.1.0`, marked as a prerelease
+because that is what this port is so far.
+
+Only the job that uploads holds a write token, and it exists only for that
+hand-started run: a pull request or a push never has one.
+
 ## What would come next
 
 In the order that would help most:
