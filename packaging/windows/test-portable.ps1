@@ -194,12 +194,23 @@ try {
     $bytes = [IO.File]::ReadAllBytes($cleaned)
     if ($bytes.Length -lt 44) { Fail 'the cleaned file is too short to be a WAV' }
     $tag = [Text.Encoding]::ASCII.GetString($bytes, 0, 4)
-    $format = [BitConverter]::ToInt16($bytes, 20)
+    $format = [BitConverter]::ToUInt16($bytes, 20)
     $channels = [BitConverter]::ToInt16($bytes, 22)
     $outRate = [BitConverter]::ToInt32($bytes, 24)
     $bits = [BitConverter]::ToInt16($bytes, 34)
     if ($tag -ne 'RIFF') { Fail "the output does not start with RIFF ($tag)" }
-    if ($format -ne 3) { Fail "the output is not float WAV (format $format)" }
+    # 3 = IEEE float. 0xFFFE = WAVE_FORMAT_EXTENSIBLE, which hound writes for
+    # float data; its subformat GUID (first two bytes at offset 44) then says
+    # which format it really is, and it must be 3 again.
+    $floatFormat = 3
+    if ($format -eq 0xFFFE) {
+        $sub = [BitConverter]::ToUInt16($bytes, 44)
+        if ($sub -ne 3) { Fail "the output is extensible WAV of subformat $sub, expected IEEE float (3)" }
+        Ok 'the output is extensible float WAV (subformat 3)'
+    }
+    elseif ($format -ne $floatFormat) {
+        Fail "the output is not float WAV (format $format)"
+    }
     if ($channels -ne 1) { Fail "the output has $channels channels, expected mono" }
     if ($outRate -ne 48000) { Fail "the output is $outRate Hz, expected 48000" }
     if ($bits -ne 32) { Fail "the output is $bits-bit, expected 32" }
