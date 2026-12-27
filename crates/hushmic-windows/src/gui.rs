@@ -1352,8 +1352,46 @@ pub fn run(
             Box::new(HushMic::new(cc, layout, config_path, cfg, smoke));
         Ok(app)
     };
-    eframe::run_native("HushMic", options, Box::new(creator))
-        .map_err(|e| format!("cannot open the window: {e}"))
+
+    // egui-wgpu panics - rather than returning an error - when the machine has
+    // no adapter it can use, which is what a remote session or a virtual
+    // machine without a GPU looks like. A panic with no explanation in a
+    // portable app is useless, so this one becomes a sentence the user can act
+    // on; every other panic is left alone, because those are bugs.
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        eframe::run_native("HushMic", options, Box::new(creator))
+    }));
+    match outcome {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(format!("cannot open the window: {e}")),
+        Err(payload) => {
+            let text = panic_text(payload.as_ref());
+            if text.contains("adapter") || text.contains("GPU") || text.contains("gpu") {
+                Err(format!(
+                    "the window needs a Direct3D 12 device and this session has none \
+                     ({text}).\n\
+                     Remote desktop sessions and virtual machines without a GPU \
+                     sometimes have no software renderer either; `hushmic run` is \
+                     the same pipeline with no window, and `hushmic --help` lists \
+                     the rest."
+                ))
+            } else {
+                std::panic::resume_unwind(payload)
+            }
+        }
+    }
+}
+
+/// A panic's message, which is a `&str` for `panic!("literal")` and a `String`
+/// for `panic!("{formatted}")`.
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_string()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "a panic with no message".to_string()
+    }
 }
 
 #[cfg(test)]

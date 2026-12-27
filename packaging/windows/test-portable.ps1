@@ -215,7 +215,11 @@ try {
         Ok 'the window opened, drew 60 frames and closed itself'
     }
     else {
-        Write-Host "::warning::no window in this session ($code): $text"
+        # One annotation per line: a single annotation would be cut at its
+        # first newline, which is how a whole panic message hid last time.
+        $says = @("no window in this session ($code)")
+        $says += @($text -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 6)
+        foreach ($line in $says) { Write-Host "::warning::$line" }
         Write-Host "note  expected on a runner with no desktop; the drawing itself is covered by cargo test" -ForegroundColor Yellow
     }
 
