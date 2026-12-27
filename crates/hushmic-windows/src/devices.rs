@@ -11,7 +11,10 @@ use cpal::Device;
 
 /// A device together with the name Windows shows for it (the picker in
 /// Settings, the Device Manager, this program's `devices` output).
-#[derive(Clone, Debug)]
+///
+/// No `Debug`: cpal's `Device` does not implement it, and every message here
+/// uses the name rather than the handle.
+#[derive(Clone)]
 pub struct NamedDevice {
     pub name: String,
     pub device: Device,

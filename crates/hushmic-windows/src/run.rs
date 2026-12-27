@@ -193,7 +193,10 @@ fn worker_loop(
     let mut hop = vec![0.0f32; HOP];
     while !stop.load(Ordering::Acquire) {
         if carry.len() < HOP {
-            input_ring.pop_into(&mut carry, HOP - carry.len());
+            // Read the length first: `&mut carry` and `carry.len()` in one call
+            // would borrow it twice.
+            let want = HOP - carry.len();
+            input_ring.pop_into(&mut carry, want);
             if carry.len() < HOP {
                 // No full hop yet. Sleeping keeps the thread off the CPU;
                 // the ring is the buffer, not this loop's timing.
