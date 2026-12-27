@@ -83,6 +83,7 @@ function Get-PinnedFile {
         [string]$Label
     )
     if (-not $Label) { $Label = Split-Path -Leaf $Destination }
+    $expectedName = $Label
 
     if (Test-Path -LiteralPath $Destination) {
         $have = (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash
@@ -99,6 +100,7 @@ function Get-PinnedFile {
     $partial = "$Destination.part"
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
 
+    $script:ExpectedName = $expectedName
     $fetched = $false
     for ($attempt = 1; $attempt -le 3 -and -not $fetched; $attempt++) {
         if ($attempt -gt 1) {
@@ -120,12 +122,16 @@ function Get-PinnedFile {
             $outFile = "$partial.out"
             $curlArgs = @(
                 '-fsS', '--retry', '2', '--retry-delay', '2', '--connect-timeout', '30',
+                '--write-out', ('"' + '%{http_code} %{size_download} %{content_type}' + '"'),
                 '-o', ('"' + $partial + '"'), ('"' + $Url + '"')
             )
             $proc = Start-Process -FilePath $curl.Source -ArgumentList $curlArgs `
                 -NoNewWindow -Wait -PassThru `
                 -RedirectStandardError $errFile -RedirectStandardOutput $outFile
             if ($proc.ExitCode -eq 0 -and (Test-Path -LiteralPath $partial)) {
+                if (Test-Path -LiteralPath $outFile) {
+                    Write-Host "   curl says: $((Get-Content -LiteralPath $outFile -Raw).Trim())"
+                }
                 Remove-Item -LiteralPath $errFile, $outFile -Force -ErrorAction SilentlyContinue
                 $fetched = $true
                 break
@@ -142,6 +148,29 @@ function Get-PinnedFile {
         }
         else {
             Write-Host '   curl.exe: not on this machine'
+        }
+
+        Write-Host '   gh release download'
+        $gh = Get-Command gh -ErrorAction SilentlyContinue
+        if ($gh -and $Env:GH_TOKEN) {
+            if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                & $gh.Source release download $script:ModelRelease --repo Fovty/hushmic `
+                    --pattern $script:ExpectedName --output $partial --clobber
+            }
+            finally {
+                $ErrorActionPreference = $previous
+            }
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $partial)) {
+                $fetched = $true
+                break
+            }
+            Write-Host "   gh release download failed with exit code $LASTEXITCODE"
+        }
+        else {
+            Write-Host '   gh: not available'
         }
 
         Write-Host '   WebClient'
@@ -169,11 +198,13 @@ function Get-PinnedFile {
 
     $got = (Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash
     if ($got -ine $Sha256) {
+        $bytes = [IO.File]::ReadAllBytes($partial)
+        $head = ''
+        foreach ($b in ($bytes | Select-Object -First 12)) { $head += ('{0:x2}' -f $b) }
+        $size = $bytes.Length
         Remove-Item -LiteralPath $partial -Force
-        Write-Host "   $Label does not match its pinned sha256"
-        Write-Host "     expected $Sha256"
-        Write-Host "     got      $got"
-        throw "$Label does not match its pinned sha256"
+        Write-Host "   $Label does not match its pinned sha256: expected $Sha256, got $got, $size bytes, starts $head"
+        throw "$Label does not match its pinned sha256 (got $got, $size bytes, starts $head)"
     }
     Move-Item -LiteralPath $partial -Destination $Destination -Force
     Write-Host "   ok      $Label"
