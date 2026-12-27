@@ -211,8 +211,13 @@ try {
     $text = if ([string]::IsNullOrWhiteSpace($run.Output)) { '(no output)' } else { $run.Output }
     Write-Host "window smoke: $code"
     Write-Host "window smoke output: $text"
-    if ($run.Code -eq 0 -and $text -match 'the window drew 60 frames') {
+    # The evidence is the line the exe prints once it has actually drawn the
+    # frames: PowerShell 5.1 hands back no exit code for a process started with
+    # redirected streams (it came back empty on the run that first opened the
+    # window), so a missing code cannot mean failure - a *wrong* one can.
+    if ($text -match 'the window drew 60 frames' -and ($null -eq $run.Code -or $run.Code -eq 0)) {
         Ok 'the window opened, drew 60 frames and closed itself'
+        Write-Host "::notice::the window opened, drew 60 frames and closed itself"
     }
     else {
         # One annotation per line: a single annotation would be cut at its
