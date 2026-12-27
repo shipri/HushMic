@@ -106,7 +106,7 @@ jobs:
           foreach ($log in $logs) { $lines += Get-Content -LiteralPath $log }
           $picked = @()
           for ($i = 0; $i -lt $lines.Count; $i++) {
-            if ($lines[$i] -match '^\s*(error(\[[A-Z0-9]+\])?:|FAIL|expected .*found|panic)') {
+            if ($lines[$i] -match '^\s*(error(\[[A-Z0-9]+\])?:|FAIL|expected .*found|panic|download failed|could not)') {
               $end = [Math]::Min($i + 5, $lines.Count - 1)
               for ($j = $i; $j -le $end; $j++) { $picked += $lines[$j] }
               $picked += '...'

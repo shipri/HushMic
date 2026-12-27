@@ -26,6 +26,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
+# Progress bars on a 77 MB download are noise in a CI log, and slow.
+$ProgressPreference = 'SilentlyContinue'
+
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $CrateDir = Join-Path $RepoRoot 'crates\hushmic-windows'
@@ -58,6 +61,11 @@ function Write-Step([string]$Text) {
 # Download to $Destination and refuse anything whose sha256 is not the pin.
 # An already-present file is verified rather than trusted (a torn copy from an
 # interrupted run must not sit there looking fine forever).
+#
+# Fetched with curl.exe (it ships with Windows 10 and later, follows release
+# assets' redirects and retries), then WebClient if that fails. Every failure
+# says what happened: this runs on a runner whose console log is the only
+# debugging surface.
 function Get-PinnedFile {
     param(
         [Parameter(Mandatory = $true)][string]$Url,
@@ -81,19 +89,57 @@ function Get-PinnedFile {
     Write-Host "            $Url"
     $partial = "$Destination.part"
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
-    $client = New-Object System.Net.WebClient
-    try {
-        $client.DownloadFile($Url, $partial)
+
+    $fetched = $false
+    for ($attempt = 1; $attempt -le 3 -and -not $fetched; $attempt++) {
+        if ($attempt -gt 1) {
+            Write-Host "   attempt $attempt"
+            Start-Sleep -Seconds 2
+        }
+        if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
+
+        Write-Host '   curl.exe'
+        & curl.exe -fL --retry 2 --retry-delay 2 --connect-timeout 30 -o $partial $Url
+        $curlCode = $LASTEXITCODE
+        if ($curlCode -eq 0 -and (Test-Path -LiteralPath $partial)) {
+            $fetched = $true
+            break
+        }
+        Write-Host "   curl.exe failed with exit code $curlCode"
+
+        Write-Host '   WebClient'
+        $client = New-Object System.Net.WebClient
+        try {
+            $client.Headers.Add('User-Agent', 'hushmic-build')
+            $client.DownloadFile($Url, $partial)
+            if (Test-Path -LiteralPath $partial) { $fetched = $true }
+        }
+        catch {
+            $why = $_.Exception.Message
+            if ($_.Exception.InnerException) {
+                $why = "$why / $($_.Exception.InnerException.Message)"
+            }
+            Write-Host "   WebClient failed: $why"
+        }
+        finally {
+            $client.Dispose()
+        }
     }
-    finally {
-        $client.Dispose()
+
+    if (-not $fetched) {
+        throw "download failed for $Url"
     }
+
     $got = (Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash
     if ($got -ine $Sha256) {
         Remove-Item -LiteralPath $partial -Force
-        throw "$Label does not match its pinned sha256`n  expected $Sha256`n  got      $got"
+        Write-Host "   $Label does not match its pinned sha256"
+        Write-Host "     expected $Sha256"
+        Write-Host "     got      $got"
+        throw "$Label does not match its pinned sha256"
     }
     Move-Item -LiteralPath $partial -Destination $Destination -Force
+    Write-Host "   ok      $Label"
 }
 
 function Get-WorkspaceVersion {
@@ -130,9 +176,10 @@ catch {
 if (-not $SkipProvision) {
     Write-Step 'Models'
     foreach ($model in $Models.Keys) {
+        $pin = $Models[$model]
         Get-PinnedFile -Url "$ModelUrl/$model.onnx" `
             -Destination (Join-Path $ModelsDir "$model.onnx") `
-            -Sha256 $Models[$model]
+            -Sha256 $pin
     }
 
     Write-Step 'ONNX Runtime'
