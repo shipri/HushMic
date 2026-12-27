@@ -99,8 +99,12 @@ jobs:
         run: |
           $env:HUSHMIC_MODEL_PATH = (Resolve-Path 'dist\windows\*\assets\models\dpdfnet8_48khz_hr.onnx')
           $env:ORT_DYLIB_PATH = (Resolve-Path 'dist\windows\*\onnxruntime.dll')
+          # cargo writes progress to stderr; 5.1 would treat that as a failure
+          # under 'Stop', so the exit code is the judge.
+          $ErrorActionPreference = 'Continue'
           cargo test --manifest-path crates\hushmic-windows\Cargo.toml *>&1 | Tee-Object -FilePath test-log.txt
-          if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "cargo test failed with exit code $code" }
 
       # The build log is only reachable through GitHub's blob storage, which
       # some clients (and scripts) cannot read. Re-emit its errors as workflow

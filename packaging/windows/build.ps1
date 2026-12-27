@@ -110,13 +110,35 @@ function Get-PinnedFile {
         $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
         if ($curl) {
             Write-Host "   curl.exe ($($curl.Source))"
-            & $curl.Source -fL --retry 2 --retry-delay 2 --connect-timeout 30 -o $partial $Url
-            $curlCode = $LASTEXITCODE
-            if ($curlCode -eq 0 -and (Test-Path -LiteralPath $partial)) {
+            # Start-Process, not `& curl.exe`: curl writes its progress meter
+            # to stderr, and Windows PowerShell 5.1 turns a native program's
+            # stderr into error records that terminate the script under
+            # $ErrorActionPreference = 'Stop'. -sS silences the meter and keeps
+            # real errors; redirecting the streams keeps the exit code the only
+            # signal.
+            $errFile = "$partial.err"
+            $outFile = "$partial.out"
+            $curlArgs = @(
+                '-fsS', '--retry', '2', '--retry-delay', '2', '--connect-timeout', '30',
+                '-o', ('"' + $partial + '"'), ('"' + $Url + '"')
+            )
+            $proc = Start-Process -FilePath $curl.Source -ArgumentList $curlArgs `
+                -NoNewWindow -Wait -PassThru `
+                -RedirectStandardError $errFile -RedirectStandardOutput $outFile
+            if ($proc.ExitCode -eq 0 -and (Test-Path -LiteralPath $partial)) {
+                Remove-Item -LiteralPath $errFile, $outFile -Force -ErrorAction SilentlyContinue
                 $fetched = $true
                 break
             }
-            Write-Host "   curl.exe failed with exit code $curlCode"
+            $detail = ''
+            if (Test-Path -LiteralPath $errFile) {
+                $detail = (Get-Content -LiteralPath $errFile -Raw).Trim()
+                Remove-Item -LiteralPath $errFile -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path -LiteralPath $outFile) {
+                Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+            }
+            Write-Host "   curl.exe failed with exit code $($proc.ExitCode): $detail"
         }
         else {
             Write-Host '   curl.exe: not on this machine'
@@ -233,7 +255,18 @@ foreach ($model in $Models.Keys) {
 Write-Step 'cargo build --release (crates\hushmic-windows)'
 Push-Location $RepoRoot
 try {
-    & cargo build --release --manifest-path (Join-Path $CrateDir 'Cargo.toml')
+    # cargo writes its progress to stderr, and Windows PowerShell 5.1 turns a
+    # native program's stderr into error records that terminate the script
+    # under $ErrorActionPreference = 'Stop'. So: let it print, then judge by
+    # the exit code alone.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & cargo build --release --manifest-path (Join-Path $CrateDir 'Cargo.toml')
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE" }
 }
 finally {

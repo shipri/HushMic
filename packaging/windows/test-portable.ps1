@@ -29,6 +29,29 @@ Set-StrictMode -Version 2.0
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Dist = Join-Path $RepoRoot 'dist\windows'
 
+# Run hushmic.exe and keep its output and exit code.
+#
+# Not `& $Exe ...` directly: the program writes diagnostics (a failed hop, a
+# device error) to stderr, and Windows PowerShell 5.1 turns a native program's
+# stderr into error records that terminate a script running with
+# $ErrorActionPreference = 'Stop'. Both streams are captured, and the exit code
+# is the only thing that decides pass or fail.
+function Invoke-HushMic {
+    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $text = & $Exe @Arguments 2>&1 | ForEach-Object { "$_" }
+        return [pscustomobject]@{
+            Output = ($text -join [Environment]::NewLine)
+            Code   = $LASTEXITCODE
+        }
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 function Fail([string]$Message) {
     Write-Host "FAIL  $Message" -ForegroundColor Red
     throw $Message
@@ -103,33 +126,32 @@ $env:HUSHMIC_PORTABLE = $null
 
 try {
     # --- --version ----------------------------------------------------------
-    $version = (& $Exe --version) -join "`n"
-    if ($LASTEXITCODE -ne 0) { Fail "--version exited $LASTEXITCODE" }
-    if ($version -notmatch 'hushmic \d+\.\d+\.\d+') { Fail "--version printed: $version" }
-    Ok "--version: $version"
+    $run = Invoke-HushMic -Arguments @('--version')
+    if ($run.Code -ne 0) { Fail "--version exited $($run.Code): $($run.Output)" }
+    if ($run.Output -notmatch 'hushmic \d+\.\d+\.\d+') { Fail "--version printed: $($run.Output)" }
+    Ok "--version: $($run.Output)"
 
     # --- init (portable) ----------------------------------------------------
     $config = Join-Path $Root 'hushmic.toml'
     if (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config -Force }
-    $init = (& $Exe init) -join "`n"
-    if ($LASTEXITCODE -ne 0) { Fail "init exited $LASTEXITCODE" }
+    $run = Invoke-HushMic -Arguments @('init')
+    if ($run.Code -ne 0) { Fail "init exited $($run.Code): $($run.Output)" }
     if (-not (Test-Path -LiteralPath $config)) { Fail 'init wrote nothing beside the exe (portable mode broken)' }
     Ok "init wrote hushmic.toml into the folder"
 
     # --- doctor -------------------------------------------------------------
-    $doctor = (& $Exe doctor) -join "`n"
-    $doctorCode = $LASTEXITCODE
-    Write-Host $doctor
-    if ($doctor -notmatch 'loaded\s+onnx') {
-        Fail "doctor did not load the engine; its report is above (exit $doctorCode)"
+    $run = Invoke-HushMic -Arguments @('doctor')
+    Write-Host $run.Output
+    if ($run.Output -notmatch 'loaded\s+onnx') {
+        Fail "doctor did not load the engine; its report is above (exit $($run.Code))"
     }
-    Ok "doctor loaded the engine (exit $doctorCode: 0 with a sound device, 1 without)"
+    Ok "doctor loaded the engine (exit $($run.Code): 0 with a sound device, 1 without)"
 
     # --- selftest -----------------------------------------------------------
-    $selftest = (& $Exe selftest) -join "`n"
-    Write-Host $selftest
-    if ($LASTEXITCODE -ne 0) { Fail "selftest failed (exit $LASTEXITCODE)" }
-    if ($selftest -notmatch 'PASS') { Fail 'selftest did not say PASS' }
+    $run = Invoke-HushMic -Arguments @('selftest')
+    Write-Host $run.Output
+    if ($run.Code -ne 0) { Fail "selftest failed (exit $($run.Code))" }
+    if ($run.Output -notmatch 'PASS') { Fail 'selftest did not say PASS' }
     Ok 'selftest passed: the noise floor drops'
 
     # --- clean --------------------------------------------------------------
@@ -164,9 +186,9 @@ try {
         $fs.Dispose()
     }
 
-    $clean = (& $Exe clean $noisy $cleaned) -join "`n"
-    if ($LASTEXITCODE -ne 0) { Fail "clean exited $LASTEXITCODE" }
-    Write-Host $clean
+    $run = Invoke-HushMic -Arguments @('clean', $noisy, $cleaned)
+    if ($run.Code -ne 0) { Fail "clean exited $($run.Code): $($run.Output)" }
+    Write-Host $run.Output
     if (-not (Test-Path -LiteralPath $cleaned)) { Fail 'clean wrote no output' }
 
     $bytes = [IO.File]::ReadAllBytes($cleaned)
