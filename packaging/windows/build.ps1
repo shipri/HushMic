@@ -208,15 +208,19 @@ function Get-PinnedFile {
     Write-Host "   ok      $Label"
 }
 
-function Get-WorkspaceVersion {
-    $line = Select-String -LiteralPath (Join-Path $RepoRoot 'Cargo.toml') `
+# The port's own version, from the crate that is built - not the Linux
+# workspace's, which is a different product with its own releases (1.2.0 here is
+# the port with a window; the Linux app is still 1.1.0).
+function Get-PortVersion {
+    $manifest = Join-Path $CrateDir 'Cargo.toml'
+    $line = Select-String -LiteralPath $manifest `
         -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
-    if (-not $line) { throw 'cannot read the version from Cargo.toml' }
+    if (-not $line) { throw "cannot read the version from $manifest" }
     return $line.Matches[0].Groups[1].Value
 }
 
 # --- versions and folders ----------------------------------------------------
-$Version = Get-WorkspaceVersion
+$Version = Get-PortVersion
 $Name = "hushmic-$Version-windows-x86_64"
 $Dist = Join-Path $RepoRoot 'dist\windows'
 $Stage = Join-Path $Dist $Name
