@@ -51,5 +51,20 @@ ctrlc = "3"
 # because every Windows 10 machine has it (WARP, its software device, covers
 # remote sessions and virtual machines that have no GPU at all).
 eframe = { version = "0.33.3", default-features = false, features = ["wgpu", "default_fonts"] }
+# eframe is built with `default-features = false` here (no glow, no X11 or
+# Wayland), and that also drops `egui-wgpu/default`, which is what switches
+# wgpu's backends on: without a backend wgpu panics at run time with "no wgpu
+# backend feature that is implemented for the target platform was enabled",
+# which is exactly what the first windowed build did. So the backends are
+# named: Direct3D 12 (and WARP, its software device, for a machine with no
+# GPU), Vulkan for drivers that prefer it, GLES as the last resort.
+wgpu = { version = "27.0.1", default-features = false, features = [
+    "std",
+    "parking_lot",
+    "dx12",
+    "vulkan",
+    "gles",
+    "wgsl",
+] }
 # The spectrum above each meter: one 1024-point FFT per 10 ms hop.
 rustfft = "6.4"
