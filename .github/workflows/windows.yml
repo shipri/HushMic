@@ -74,8 +74,16 @@ jobs:
       # (the raw log lives in blob storage, which some clients cannot reach).
       - name: Build the portable zip
         run: |
-          .\packaging\windows\build.ps1 *>&1 | Tee-Object -FilePath build-log.txt
-          if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed with exit code $LASTEXITCODE" }
+          $ErrorActionPreference = 'Stop'
+          try {
+              .\packaging\windows\build.ps1 *>&1 | Tee-Object -FilePath build-log.txt
+              if ($LASTEXITCODE -ne 0) { throw "build.ps1 exited with $LASTEXITCODE" }
+          }
+          catch {
+              "FATAL: $($_.Exception.Message)" | Tee-Object -FilePath build-log.txt -Append
+              "  at: $($_.ScriptStackTrace)" | Tee-Object -FilePath build-log.txt -Append
+              exit 1
+          }
 
       # Unpacks the zip somewhere empty and runs it: engine loaded, selftest
       # passed, a WAV cleaned. This is the step that would catch a missing
@@ -112,8 +120,11 @@ jobs:
               $picked += '...'
             }
           }
-          if ($picked.Count -eq 0) { $picked = $lines | Select-Object -Last 30 }
-          foreach ($line in ($picked | Select-Object -First 40)) {
+          # Always keep the tail: when the failure is a step-level exception the
+          # matched lines are empty, and the tail is all there is to see.
+          $picked += '=== tail ==='
+          $picked += ($lines | Select-Object -Last 45)
+          foreach ($line in ($picked | Select-Object -First 50)) {
             $safe = $line -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
             Write-Output "::error::$safe"
           }

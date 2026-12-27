@@ -29,6 +29,15 @@ Set-StrictMode -Version 2.0
 # Progress bars on a 77 MB download are noise in a CI log, and slow.
 $ProgressPreference = 'SilentlyContinue'
 
+# A terminating error's text is written by the host AFTER a pipeline ends, so
+# it would never reach the log this script is tee'd into (CI reads that log).
+# Catching it here puts it where the report can find it.
+trap {
+    Write-Host "FATAL: $($_.Exception.Message)"
+    Write-Host "  at $($_.InvocationInfo.PositionMessage)"
+    exit 1
+}
+
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $CrateDir = Join-Path $RepoRoot 'crates\hushmic-windows'
@@ -98,14 +107,20 @@ function Get-PinnedFile {
         }
         if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
 
-        Write-Host '   curl.exe'
-        & curl.exe -fL --retry 2 --retry-delay 2 --connect-timeout 30 -o $partial $Url
-        $curlCode = $LASTEXITCODE
-        if ($curlCode -eq 0 -and (Test-Path -LiteralPath $partial)) {
-            $fetched = $true
-            break
+        $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+        if ($curl) {
+            Write-Host "   curl.exe ($($curl.Source))"
+            & $curl.Source -fL --retry 2 --retry-delay 2 --connect-timeout 30 -o $partial $Url
+            $curlCode = $LASTEXITCODE
+            if ($curlCode -eq 0 -and (Test-Path -LiteralPath $partial)) {
+                $fetched = $true
+                break
+            }
+            Write-Host "   curl.exe failed with exit code $curlCode"
         }
-        Write-Host "   curl.exe failed with exit code $curlCode"
+        else {
+            Write-Host '   curl.exe: not on this machine'
+        }
 
         Write-Host '   WebClient'
         $client = New-Object System.Net.WebClient
