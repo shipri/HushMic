@@ -128,7 +128,10 @@ jobs:
           # matched lines are empty, and the tail is all there is to see.
           $picked += '=== tail ==='
           $picked += ($lines | Select-Object -Last 45)
+          $esc = [char]27
           foreach ($line in ($picked | Select-Object -First 50)) {
+            # cargo colours its output; the escape codes are noise in a report
+            $line = $line -replace "$esc\[[0-9;]*[A-Za-z]", ''
             $safe = $line -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
             Write-Output "::error::$safe"
           }

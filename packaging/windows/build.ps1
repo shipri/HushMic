@@ -29,14 +29,10 @@ Set-StrictMode -Version 2.0
 # Progress bars on a 77 MB download are noise in a CI log, and slow.
 $ProgressPreference = 'SilentlyContinue'
 
-# A terminating error's text is written by the host AFTER a pipeline ends, so
-# it would never reach the log this script is tee'd into (CI reads that log).
-# Catching it here puts it where the report can find it.
-trap {
-    Write-Host "FATAL: $($_.Exception.Message)"
-    Write-Host "  at $($_.InvocationInfo.PositionMessage)"
-    exit 1
-}
+# No trap that calls `exit`: an exit ends the PowerShell process immediately,
+# which truncates the log this script is tee'd into *before* the error text is
+# written -- the failure would be invisible. Errors propagate to the caller
+# (CI's step appends them to the log), and a standalone run prints them red.
 
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -288,6 +284,7 @@ foreach ($model in $Models.Keys) {
 Write-Step 'cargo build --release (crates\hushmic-windows)'
 Push-Location $RepoRoot
 try {
+    $env:CARGO_TERM_COLOR = 'never'
     # cargo writes its progress to stderr, and Windows PowerShell 5.1 turns a
     # native program's stderr into error records that terminate the script
     # under $ErrorActionPreference = 'Stop'. So: let it print, then judge by
