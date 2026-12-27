@@ -230,7 +230,7 @@ mod tests {
             input: Some("USB".into()),
             output: Some("CABLE Input".into()),
             model: Some("light".into()),
-            attenuation_db: Some(-20.0),
+            attenuation_db: Some(20.0),
             voice_hold: Some(true),
             theme: Some("light".into()),
             eq_enabled: Some(true),
