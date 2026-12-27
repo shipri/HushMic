@@ -1,23 +1,49 @@
-# The Windows files: the setup and the portable zip, built and tried on a
-# Windows machine. release.yml and ci.yml call this workflow once the
-# repository variable HUSHMIC_WINDOWS is "true" (Settings > Secrets and
-# variables > Actions > Variables); without it nothing here runs by itself.
-# By hand (Run workflow) it builds the branch or tag it is given: a trial,
-# nothing gets published.
+# The Windows port: build the portable zip on a real Windows machine, then try
+# it the way a user will.
+#
+# This job is the port's only compiler. The port cannot be built anywhere else
+# (cpal's WASAPI backend and the MSVC toolchain are Windows-only, and it is
+# deliberately outside the Linux workspace), so a green run here is what says
+# the zip works at all.
+#
+# It runs:
+#   * by hand (Run workflow), with an optional tag to attach the zip to
+#   * on every push and pull request that touches the port
+#   * when release.yml or another workflow calls it
+#
+# Attaching to a release is a separate job with write permission, and it only
+# runs when a tag is given by hand: a pull request never holds a token that
+# could publish anything.
 name: windows
 
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Attach the zip to this release (for example v1.1.0); empty: build and try only"
+        required: false
+  push:
+    paths:
+      - 'crates/hushmic-windows/**'
+      - 'crates/hushmic-denoiser/**'
+      - 'packaging/windows/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'crates/hushmic-windows/**'
+      - 'crates/hushmic-denoiser/**'
+      - 'packaging/windows/**'
+      - '.github/workflows/windows.yml'
 
 permissions:
   contents: read
 
 jobs:
-  windows:
-    name: Build and try the setup
+  portable:
+    name: Build and try the portable zip
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 60
     defaults:
       run:
         # Windows PowerShell 5.1, which every Windows has
@@ -27,17 +53,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      # What is given to others must not have an id that pid.codes keeps for
-      # tests. A tag stops here. Any other run then keeps no files: everybody
-      # with a GitHub account can download those.
-      - name: Is the HushMic microphone's USB id one for tests
-        run: |
-          $ids = Get-Content -Raw crates\hushmic-usbmic\src\device.rs
-          if ($ids -match '\bVENDOR: u16 = 0x1209;' -and $ids -match '\bPRODUCT: u16 = 0x0001;') {
-            if ($env:GITHUB_REF -like 'refs/tags/v*') { throw 'device.rs still has the id for tests' }
-            [IO.File]::AppendAllText($env:GITHUB_ENV, "ID_FOR_TESTS=true`n")
-          }
-
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master (pinned)
         with:
@@ -46,27 +61,65 @@ jobs:
       - name: Cache cargo
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
+          # The port is its own workspace, so its target/ is its own too.
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            .build-tools
-            target
-          key: ${{ runner.os }}-cargo-windows-${{ hashFiles('**/Cargo.lock') }}
+            crates/hushmic-windows/target
+          key: ${{ runner.os }}-cargo-windows-${{ hashFiles('crates/hushmic-windows/Cargo.toml', 'Cargo.lock') }}
 
-      # Rust, the weights, libopus, hushmic.exe, NSIS: the script checks and
-      # fetches what it needs. The older version is for the update test.
-      - name: Build the setup and the zip
-        run: .\packaging\windows\build.ps1 -ForTests
+      # Models and ONNX Runtime are fetched here, pinned by sha256
+      # (packaging/windows/build.ps1), and staged into the zip.
+      - name: Build the portable zip
+        run: .\packaging\windows\build.ps1
 
-      - name: Install, update and remove it
-        run: .\packaging\windows\test-setup.ps1
+      # Unpacks the zip somewhere empty and runs it: engine loaded, selftest
+      # passed, a WAV cleaned. This is the step that would catch a missing
+      # asset or a broken DLL path.
+      - name: Try the zip like a user
+        run: .\packaging\windows\test-portable.ps1
+
+      - name: Unit tests
+        # The whole-buffer clean test runs for real when the assets are pointed
+        # at: without them it skips, which would make a green run meaningless.
+        run: |
+          $env:HUSHMIC_MODEL_PATH = (Resolve-Path 'dist\windows\*\assets\models\dpdfnet8_48khz_hr.onnx')
+          $env:ORT_DYLIB_PATH = (Resolve-Path 'dist\windows\*\onnxruntime.dll')
+          cargo test --manifest-path crates\hushmic-windows\Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
 
       - name: Keep the files
-        if: env.ID_FOR_TESTS != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows
+          name: windows-portable
           path: |
-            dist/windows/hushmic-*
-            dist/windows/sha256sums.txt
+            dist/windows/hushmic-*-windows-x86_64.zip
+            dist/windows/sha256sums-windows.txt
           if-no-files-found: error
+
+  attach:
+    name: Attach the zip to the release
+    needs: portable
+    # Only a manual run that names a tag may publish: no pull request, no
+    # push, ever.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the zip
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-portable
+          path: dist/windows
+
+      - name: Upload it to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          ls -lh dist/windows
+          gh release upload "$TAG" \
+            dist/windows/hushmic-*-windows-x86_64.zip \
+            dist/windows/sha256sums-windows.txt \
+            --repo "$GITHUB_REPOSITORY" --clobber

@@ -1,0 +1,197 @@
+# Try the portable zip the way a user will: unpack it somewhere empty, run the
+# programs a README tells them to run, and check the answers.
+#
+# Nothing here needs a microphone, a cable or a sound card -- CI has none:
+#
+#   * `--version` prints the version the zip is named after
+#   * `init` writes hushmic.toml into the folder (portable mode works)
+#   * `doctor` reports the engine as loaded (the model and ONNX Runtime are in
+#     the zip and the right ones)
+#   * `selftest` really cleans: the noise floor has to drop (exit code 0)
+#   * `clean` turns a generated WAV into a 48 kHz mono float WAV
+#   * sha256sums-windows.txt matches the zip it came with
+#
+# Usage:
+#   .\packaging\windows\test-portable.ps1
+#   .\packaging\windows\test-portable.ps1 -Zip dist\windows\hushmic-1.1.0-windows-x86_64.zip -Keep
+#
+[CmdletBinding()]
+param(
+    # The zip to try. Default: the only hushmic-*-windows-x86_64.zip in dist.
+    [string]$Zip,
+    # Leave the unpacked folder behind, for a look.
+    [switch]$Keep
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$Dist = Join-Path $RepoRoot 'dist\windows'
+
+function Fail([string]$Message) {
+    Write-Host "FAIL  $Message" -ForegroundColor Red
+    throw $Message
+}
+
+function Ok([string]$Message) {
+    Write-Host "ok    $Message" -ForegroundColor Green
+}
+
+if (-not $Zip) {
+    $found = @(Get-ChildItem -LiteralPath $Dist -Filter 'hushmic-*-windows-x86_64.zip' -ErrorAction SilentlyContinue)
+    if ($found.Count -eq 0) { Fail "no zip in $Dist; run packaging\windows\build.ps1 first" }
+    if ($found.Count -gt 1) {
+        $newest = $found | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        Write-Host "note  several zips in $Dist; trying the newest: $($newest.Name)"
+        $Zip = $newest.FullName
+    }
+    else {
+        $Zip = $found[0].FullName
+    }
+}
+if (-not (Test-Path -LiteralPath $Zip)) { Fail "no such zip: $Zip" }
+
+Write-Host "Trying $Zip"
+
+# --- the checksums the release ships ----------------------------------------
+# Named -windows so a release page can carry both platforms' sums.
+$sumsPath = Join-Path (Split-Path -Parent $Zip) 'sha256sums-windows.txt'
+if (Test-Path -LiteralPath $sumsPath) {
+    $zipHash = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLower()
+    $zipName = Split-Path -Leaf $Zip
+    $listed = Get-Content -LiteralPath $sumsPath |
+        Where-Object { $_ -match "\s+$([regex]::Escape($zipName))$" } |
+        Select-Object -First 1
+    if (-not $listed) { Fail "sha256sums-windows.txt does not list $zipName" }
+    if (-not $listed.ToLower().StartsWith($zipHash)) {
+        Fail "sha256sums-windows.txt says $listed, the zip is $zipHash"
+    }
+    Ok "sha256sums-windows.txt matches the zip"
+}
+else {
+    Fail "no sha256sums-windows.txt next to the zip"
+}
+
+# --- unpack ----------------------------------------------------------------
+$Work = Join-Path ([IO.Path]::GetTempPath()) ("hushmic-portable-" + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $Work | Out-Null
+Expand-Archive -LiteralPath $Zip -DestinationPath $Work -Force
+
+$dirs = @(Get-ChildItem -LiteralPath $Work -Directory)
+if ($dirs.Count -ne 1) { Fail "the zip should hold one folder, it holds $($dirs.Count)" }
+$Root = $dirs[0].FullName
+$Exe = Join-Path $Root 'hushmic.exe'
+if (-not (Test-Path -LiteralPath $Exe)) { Fail "no hushmic.exe in $Root" }
+if (-not (Test-Path -LiteralPath (Join-Path $Root 'onnxruntime.dll'))) { Fail 'no onnxruntime.dll in the zip' }
+if (-not (Test-Path -LiteralPath (Join-Path $Root 'portable.txt'))) { Fail 'no portable.txt in the zip' }
+foreach ($model in @('dpdfnet8_48khz_hr', 'dpdfnet2_48khz_hr')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Root "assets\models\$model.onnx"))) {
+        Fail "no $model.onnx in the zip"
+    }
+}
+Ok "unpacked to $Root"
+
+# Everything below runs inside the unpacked folder, with no HushMic variables
+# from the outside: that is what the user has.
+Push-Location $Root
+$env:HUSHMIC_MODEL_PATH = $null
+$env:HUSHMIC_MODEL_PATH_LIGHT = $null
+$env:ORT_DYLIB_PATH = $null
+$env:HUSHMIC_CONFIG = $null
+$env:HUSHMIC_PORTABLE = $null
+
+try {
+    # --- --version ----------------------------------------------------------
+    $version = (& $Exe --version) -join "`n"
+    if ($LASTEXITCODE -ne 0) { Fail "--version exited $LASTEXITCODE" }
+    if ($version -notmatch 'hushmic \d+\.\d+\.\d+') { Fail "--version printed: $version" }
+    Ok "--version: $version"
+
+    # --- init (portable) ----------------------------------------------------
+    $config = Join-Path $Root 'hushmic.toml'
+    if (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config -Force }
+    $init = (& $Exe init) -join "`n"
+    if ($LASTEXITCODE -ne 0) { Fail "init exited $LASTEXITCODE" }
+    if (-not (Test-Path -LiteralPath $config)) { Fail 'init wrote nothing beside the exe (portable mode broken)' }
+    Ok "init wrote hushmic.toml into the folder"
+
+    # --- doctor -------------------------------------------------------------
+    $doctor = (& $Exe doctor) -join "`n"
+    $doctorCode = $LASTEXITCODE
+    Write-Host $doctor
+    if ($doctor -notmatch 'loaded\s+onnx') {
+        Fail "doctor did not load the engine; its report is above (exit $doctorCode)"
+    }
+    Ok "doctor loaded the engine (exit $doctorCode: 0 with a sound device, 1 without)"
+
+    # --- selftest -----------------------------------------------------------
+    $selftest = (& $Exe selftest) -join "`n"
+    Write-Host $selftest
+    if ($LASTEXITCODE -ne 0) { Fail "selftest failed (exit $LASTEXITCODE)" }
+    if ($selftest -notmatch 'PASS') { Fail 'selftest did not say PASS' }
+    Ok 'selftest passed: the noise floor drops'
+
+    # --- clean --------------------------------------------------------------
+    $noisy = Join-Path $Work 'noisy.wav'
+    $cleaned = Join-Path $Work 'cleaned.wav'
+    $rate = 48000
+    $frames = $rate * 2
+    $dataBytes = $frames * 2
+    $fs = [IO.File]::Create($noisy)
+    $bw = New-Object IO.BinaryWriter($fs)
+    try {
+        $bw.Write([Text.Encoding]::ASCII.GetBytes('RIFF'))
+        $bw.Write([int](36 + $dataBytes))
+        $bw.Write([Text.Encoding]::ASCII.GetBytes('WAVE'))
+        $bw.Write([Text.Encoding]::ASCII.GetBytes('fmt '))
+        $bw.Write([int]16)
+        $bw.Write([int16]1)                 # PCM
+        $bw.Write([int16]1)                 # mono
+        $bw.Write([int]$rate)
+        $bw.Write([int]($rate * 2))         # byte rate
+        $bw.Write([int16]2)                 # block align
+        $bw.Write([int16]16)                # bits
+        $bw.Write([Text.Encoding]::ASCII.GetBytes('data'))
+        $bw.Write([int]$dataBytes)
+        $rnd = New-Object System.Random(1234)
+        for ($i = 0; $i -lt $frames; $i++) {
+            $bw.Write([int16]$rnd.Next(-2000, 2000))
+        }
+    }
+    finally {
+        $bw.Close()
+        $fs.Dispose()
+    }
+
+    $clean = (& $Exe clean $noisy $cleaned) -join "`n"
+    if ($LASTEXITCODE -ne 0) { Fail "clean exited $LASTEXITCODE" }
+    Write-Host $clean
+    if (-not (Test-Path -LiteralPath $cleaned)) { Fail 'clean wrote no output' }
+
+    $bytes = [IO.File]::ReadAllBytes($cleaned)
+    if ($bytes.Length -lt 44) { Fail 'the cleaned file is too short to be a WAV' }
+    $tag = [Text.Encoding]::ASCII.GetString($bytes, 0, 4)
+    $format = [BitConverter]::ToInt16($bytes, 20)
+    $channels = [BitConverter]::ToInt16($bytes, 22)
+    $outRate = [BitConverter]::ToInt32($bytes, 24)
+    $bits = [BitConverter]::ToInt16($bytes, 34)
+    if ($tag -ne 'RIFF') { Fail "the output does not start with RIFF ($tag)" }
+    if ($format -ne 3) { Fail "the output is not float WAV (format $format)" }
+    if ($channels -ne 1) { Fail "the output has $channels channels, expected mono" }
+    if ($outRate -ne 48000) { Fail "the output is $outRate Hz, expected 48000" }
+    if ($bits -ne 32) { Fail "the output is $bits-bit, expected 32" }
+    Ok "clean wrote a 48 kHz mono float WAV ($($bytes.Length) bytes)"
+}
+finally {
+    Pop-Location
+    if (-not $Keep) {
+        Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    else {
+        Write-Host "kept $Work"
+    }
+}
+
+Write-Host ''
+Write-Host 'PASS  the portable zip works' -ForegroundColor Green

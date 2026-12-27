@@ -1,0 +1,48 @@
+[package]
+name = "hushmic-windows"
+version = "1.1.0"
+edition = "2021"
+# Floor inherited from hushmic-denoiser (ort 2.0.0-rc.12).
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "HushMic for Windows: noise suppression for your microphone (experimental port)"
+homepage = "https://hushmic.org"
+repository = "https://github.com/Fovty/hushmic"
+publish = false
+
+[[bin]]
+name = "hushmic"
+path = "src/main.rs"
+
+# Its own workspace root. The root workspace is the Linux app (PipeWire,
+# Wayland, egui, LADSPA) and must not try to build this crate: it pulls in
+# cpal's ALSA backend on non-Windows hosts. The root Cargo.toml excludes this
+# directory for the same reason, and `cargo build --manifest-path
+# crates/hushmic-windows/Cargo.toml` is how it is built (packaging/windows/
+# build.ps1).
+[workspace]
+
+[profile.release]
+# Symbols ship no user value; a portable zip is smaller without them. Panics
+# keep their message, backtraces come from debug builds.
+strip = true
+
+[dependencies]
+# The engine, the same crate the Linux plugin and the file pass use. Windows
+# takes the ONNX Runtime path: the `native` engine is the DPDFNet authors' C
+# runtime, built with GCC for x86-64 Linux (crates/hushmic-denoiser/build.rs).
+# `load-dynamic` (the default) means no ONNX Runtime is linked in; the DLL
+# next to hushmic.exe is loaded at run time.
+hushmic-denoiser = { path = "../hushmic-denoiser", version = "1.1.0" }
+# WASAPI capture and render, and device enumeration, through one portable
+# facade: no COM marshalling of our own, and the Linux build of this file set
+# (CI on windows-latest only) stays single-sourced.
+cpal = "0.15"
+# `clean`: WAV in, WAV out, no ffmpeg.
+hound = "3.5"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+# %APPDATA%\hushmic\config.toml when the zip is not run in portable mode.
+directories = "6"
+# Ctrl-C in the console ends `run` and restores silence on the output.
+ctrlc = "3"

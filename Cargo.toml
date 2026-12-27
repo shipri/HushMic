@@ -2,7 +2,10 @@
 resolver = "2"
 members = ["crates/dpdfnet-ladspa", "crates/hushmic", "crates/hushmic-denoiser", "crates/hushmic-shm"]
 # A patched dependency, not a member (vendor/smithay-clipboard/README.hushmic.md).
-exclude = ["vendor/smithay-clipboard"]
+# crates/hushmic-windows is the Windows port: its own workspace (it pulls in
+# cpal's WASAPI backend and a Linux CI runner has no MSVC), built by
+# packaging/windows/build.ps1.
+exclude = ["vendor/smithay-clipboard", "crates/hushmic-windows"]
 
 [workspace.package]
 edition = "2021"

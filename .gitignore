@@ -8,6 +8,10 @@
 /assets/lib/*.so*
 /tests/fixtures/*.wav
 
+# The Windows port is its own workspace: its lock file is resolved per build
+# (packaging/windows/build.ps1), not carried in the Linux tree.
+/crates/hushmic-windows/Cargo.lock
+
 # Release build outputs + provisioning scratch
 /dist
 /.venv-assets
