@@ -92,6 +92,22 @@ Ubuntu 22.04, Flatpak, custom prefixes, upgrading and uninstalling: [docs/instal
 
 Then start HushMic from your application menu and choose **HushMic** as the microphone in your app; the first start walks you through it. More in [docs/usage.md](docs/usage.md), and in [docs/troubleshooting.md](docs/troubleshooting.md) when something is off.
 
+### Windows
+
+There is a **portable Windows build**: unpack a zip and run it, no installer and
+no admin rights. It cleans your microphone into [VB-CABLE](https://vb-audio.com/Cable/)
+and cleans WAV files, from the command line.
+
+It is younger than the Linux app — no window, no tray icon, and no USB
+microphone driver of its own yet — so [docs/windows.md](docs/windows.md) states
+exactly what it does and does not do.
+
+```powershell
+.\hushmic.exe selftest   # the engine on a synthetic signal: no microphone needed
+.\hushmic.exe doctor     # what this computer has, and whether HushMic can use it
+.\hushmic.exe run        # microphone -> cleaned voice -> VB-CABLE
+```
+
 ## Why DPDFNet
 
 I wanted noise suppression on Linux that matches Krisp and installs like an app. I ran the three demo clips through the candidates and scored the output with DNSMOS P.835 (1 to 5, higher is better):

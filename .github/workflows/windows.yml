@@ -69,15 +69,21 @@ jobs:
           key: ${{ runner.os }}-cargo-windows-${{ hashFiles('crates/hushmic-windows/Cargo.toml', 'Cargo.lock') }}
 
       # Models and ONNX Runtime are fetched here, pinned by sha256
-      # (packaging/windows/build.ps1), and staged into the zip.
+      # (packaging/windows/build.ps1), and staged into the zip. The output is
+      # teed to a file so the step below can turn its errors into annotations
+      # (the raw log lives in blob storage, which some clients cannot reach).
       - name: Build the portable zip
-        run: .\packaging\windows\build.ps1
+        run: |
+          .\packaging\windows\build.ps1 *>&1 | Tee-Object -FilePath build-log.txt
+          if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed with exit code $LASTEXITCODE" }
 
       # Unpacks the zip somewhere empty and runs it: engine loaded, selftest
       # passed, a WAV cleaned. This is the step that would catch a missing
       # asset or a broken DLL path.
       - name: Try the zip like a user
-        run: .\packaging\windows\test-portable.ps1
+        run: |
+          .\packaging\windows\test-portable.ps1 *>&1 | Tee-Object -FilePath test-log.txt
+          if ($LASTEXITCODE -ne 0) { throw "test-portable.ps1 failed with exit code $LASTEXITCODE" }
 
       - name: Unit tests
         # The whole-buffer clean test runs for real when the assets are pointed
@@ -85,8 +91,32 @@ jobs:
         run: |
           $env:HUSHMIC_MODEL_PATH = (Resolve-Path 'dist\windows\*\assets\models\dpdfnet8_48khz_hr.onnx')
           $env:ORT_DYLIB_PATH = (Resolve-Path 'dist\windows\*\onnxruntime.dll')
-          cargo test --manifest-path crates\hushmic-windows\Cargo.toml
+          cargo test --manifest-path crates\hushmic-windows\Cargo.toml *>&1 | Tee-Object -FilePath test-log.txt
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
+
+      # The build log is only reachable through GitHub's blob storage, which
+      # some clients (and scripts) cannot read. Re-emit its errors as workflow
+      # annotations: those live on the check run, which the API serves.
+      - name: Report what failed
+        if: failure()
+        run: |
+          $logs = @('build-log.txt', 'test-log.txt') | Where-Object { Test-Path -LiteralPath $_ }
+          if (-not $logs) { Write-Output '::error::no log was written by the failing step'; exit 0 }
+          $lines = @()
+          foreach ($log in $logs) { $lines += Get-Content -LiteralPath $log }
+          $picked = @()
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^\s*(error(\[[A-Z0-9]+\])?:|FAIL|expected .*found|panic)') {
+              $end = [Math]::Min($i + 5, $lines.Count - 1)
+              for ($j = $i; $j -le $end; $j++) { $picked += $lines[$j] }
+              $picked += '...'
+            }
+          }
+          if ($picked.Count -eq 0) { $picked = $lines | Select-Object -Last 30 }
+          foreach ($line in ($picked | Select-Object -First 40)) {
+            $safe = $line -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+            Write-Output "::error::$safe"
+          }
 
       - name: Keep the files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
