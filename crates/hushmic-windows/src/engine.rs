@@ -103,6 +103,23 @@ impl Engine {
         self.stream.process(input)
     }
 
+    /// How much quieter than the voice everything else may get, in dB. Takes
+    /// effect on the next hop, so a slider moves the sound as it is dragged.
+    pub fn set_attenuation_limit_db(&mut self, db: f32) {
+        self.stream.denoiser_mut().set_attenuation_limit_db(db);
+    }
+
+    /// Process, mute, or pass straight through.
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.stream.denoiser_mut().set_mode(mode);
+    }
+
+    /// Keep only the talker's own voice (the second model in the model file's
+    /// speaker set is a stand-in for "someone further away").
+    pub fn set_voice_hold(&mut self, on: bool) {
+        self.stream.denoiser_mut().set_voice_hold(on);
+    }
+
     /// The most recent inference error, if one happened.
     pub fn take_error(&mut self) -> Option<String> {
         self.stream.take_error().map(|e| e.to_string())

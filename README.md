@@ -95,17 +95,19 @@ Then start HushMic from your application menu and choose **HushMic** as the micr
 ### Windows
 
 There is a **portable Windows build**: unpack a zip and run it, no installer and
-no admin rights. It cleans your microphone into [VB-CABLE](https://vb-audio.com/Cable/)
-and cleans WAV files, from the command line.
+no admin rights. Double-clicking `hushmic.exe` opens a window with a strength
+control, a ten-band equaliser, level meters and settings; the cleaned voice goes
+into [VB-CABLE](https://vb-audio.com/Cable/), which your apps record from.
 
-It is younger than the Linux app — no window, no tray icon, and no USB
-microphone driver of its own yet — so [docs/windows.md](docs/windows.md) states
-exactly what it does and does not do.
+It is younger than the Linux app — no tray icon, no USB microphone driver of its
+own, and WAV files only — so [docs/windows.md](docs/windows.md) states exactly
+what it does and does not do.
 
 ```powershell
+.\hushmic.exe            # the window
+.\hushmic.exe run        # microphone -> cleaned voice -> VB-CABLE, no window
 .\hushmic.exe selftest   # the engine on a synthetic signal: no microphone needed
 .\hushmic.exe doctor     # what this computer has, and whether HushMic can use it
-.\hushmic.exe run        # microphone -> cleaned voice -> VB-CABLE
 ```
 
 ## Why DPDFNet

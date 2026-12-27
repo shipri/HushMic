@@ -52,6 +52,36 @@ function Invoke-HushMic {
     }
 }
 
+# Like Invoke-HushMic, but for a program that is expected to keep running for a
+# while and then exit by itself: waits at most $Seconds, then kills it. A window
+# that never opens must not hang the job until its timeout.
+function Invoke-HushMicTimed {
+    param(
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [int]$Seconds = 120
+    )
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $out = Join-Path $Work ("smoke-" + [Guid]::NewGuid().ToString('n') + ".log")
+    $err = "$out.err"
+    try {
+        $process = Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru -NoNewWindow `
+            -RedirectStandardOutput $out -RedirectStandardError $err
+        if (-not $process.WaitForExit($Seconds * 1000)) {
+            try { $process.Kill() } catch { }
+            return [pscustomobject]@{ Output = "timed out after $Seconds s"; Code = -1 }
+        }
+        $text = @()
+        if (Test-Path -LiteralPath $out) { $text += Get-Content -LiteralPath $out }
+        if (Test-Path -LiteralPath $err) { $text += Get-Content -LiteralPath $err }
+        return [pscustomobject]@{ Output = ($text -join [Environment]::NewLine); Code = $process.ExitCode }
+    }
+    finally {
+        $ErrorActionPreference = $previous
+        Remove-Item -LiteralPath $out, $err -ErrorAction SilentlyContinue
+    }
+}
+
 function Fail([string]$Message) {
     Write-Host "FAIL  $Message" -ForegroundColor Red
     throw $Message
@@ -153,6 +183,22 @@ try {
     if ($run.Code -ne 0) { Fail "selftest failed (exit $($run.Code))" }
     if ($run.Output -notmatch 'PASS') { Fail 'selftest did not say PASS' }
     Ok 'selftest passed: the noise floor drops'
+
+    # --- the window ---------------------------------------------------------
+    # It needs a desktop session and a renderer (Direct3D 12, with WARP when
+    # there is no GPU). A CI runner may have neither, so a failure here is
+    # reported and not enforced; `cargo test` draws every page of the window
+    # with no window at all (gui::tests::every_page_draws), which is where a
+    # broken layout actually fails the build.
+    $run = Invoke-HushMicTimed -Arguments @('--gui-smoke', '60') -Seconds 120
+    Write-Host $run.Output
+    if ($run.Code -eq 0 -and $run.Output -match 'the window drew 60 frames') {
+        Ok 'the window opened, drew 60 frames and closed itself'
+    }
+    else {
+        Write-Host "note  no window in this session (exit $($run.Code)): $($run.Output)" -ForegroundColor Yellow
+        Write-Host "note  that is expected on a runner with no desktop; the drawing itself is covered by cargo test" -ForegroundColor Yellow
+    }
 
     # --- clean --------------------------------------------------------------
     $noisy = Join-Path $Work 'noisy.wav'

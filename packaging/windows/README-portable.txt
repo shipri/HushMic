@@ -11,11 +11,19 @@ Nothing is uploaded, and nothing is installed: this folder is the whole app.
    asks; a restart can wait until later.
 3. In Zoom, Google Meet, Teams, Discord, OBS or your browser, choose
    "CABLE Output (VB-Audio Virtual Cable)" as the microphone.
-4. Start HushMic:
+4. Start HushMic - double-click hushmic.exe, or run it with no arguments:
+
+       hushmic.exe
+
+   A window opens and cleaning starts: strength, an equaliser, the meters and
+   the settings are all in it. Your cleaned voice is in that cable from then
+   on. Closing the window stops it.
+
+   With no window, for a script or a shortcut:
 
        hushmic.exe run
 
-   Your cleaned voice is then in that cable. Press Ctrl-C to stop.
+   Same pipeline, same settings; press Ctrl-C to stop.
 
 Checking it first
 -----------------
@@ -45,9 +53,9 @@ Every option is described in:
 
 What this build is
 ------------------
-This is the 1.1.0 Windows port, at the stage where the audio engine, the live
-microphone path and file cleaning work. The Linux app's window, tray icon and
-its own virtual microphone driver are not part of it yet; the port plays into
+This is the 1.1.0 Windows port. The window, the audio engine, the live
+microphone path and WAV file cleaning work. The Linux app's tray icon and its
+own virtual microphone driver are not part of it yet, so the port plays into
 VB-CABLE instead. Expect it to be labelled as such in the release notes.
 
 Everything runs on the CPU: the DPDFNet model (by Ceva, Apache-2.0) through

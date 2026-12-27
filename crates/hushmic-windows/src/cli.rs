@@ -16,8 +16,10 @@ USAGE:
     hushmic [COMMAND] [OPTIONS]
 
 COMMANDS:
-    run                 Clean your microphone live, into a virtual cable.
-                        This is the default when no command is given.
+    gui                 Open the window. This is the default when no command
+                        is given, and what double-clicking hushmic.exe does.
+    run                 Clean your microphone with no window, into a virtual
+                        cable, until Ctrl-C.
     devices             List the microphones and playback devices Windows has.
     clean IN OUT        Clean a WAV file (48 kHz mono float WAV out).
     doctor              Print what this computer has and whether HushMic can
@@ -33,13 +35,16 @@ OPTIONS:
     --model BEST|LIGHT  best: dpdfnet8, the Linux app's model (default).
                         light: dpdfnet2, about half the CPU.
     --attenuation DB    Quiet-limit in dB for everything that is not your
-                        voice, e.g. -20.
+                        voice: 0 hears everything, 6 Gentle, 12 Medium,
+                        24 Strong (default), 100 Maximum.
     --voice-hold        Keep voices farther from the microphone out.
     --no-voice-hold     Turn that off again.
     --mute              Start muted (the engine still runs; the cable is
                         silent). --bypass starts on your raw voice.
     --config PATH       Use this settings file instead of the default one.
     --portable          With init: write the settings beside hushmic.exe.
+    --gui-smoke N       Close the window after N frames, so a script can prove
+                        it opens. Not meant for people.
     -h, --help          This text.
     -V, --version       The version.
 
@@ -49,13 +54,14 @@ WINDOWS NOTES (this is the 1.1.0 port, not the Linux app):
     and pick CABLE Output in Zoom, Meet, Teams, Discord or OBS.
   * Only WAV files can be cleaned so far; the Linux app also takes MP3, M4A,
     FLAC, Opus, OGG and video.
-  * There is no window and no tray icon yet: this build is a command-line
-    program that ships as a portable zip.
+  * `hushmic run` is the same pipeline as the window, with nobody to move the
+    sliders: for scripts, shortcuts and login tasks.
 ";
 
 /// Which command to run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
+    Gui,
     Run,
     Devices,
     Clean,
@@ -77,6 +83,8 @@ pub struct Options {
     pub mode: Option<Mode>,
     pub config: Option<PathBuf>,
     pub portable: bool,
+    /// `--gui-smoke N`: the window closes itself after N frames.
+    pub gui_smoke: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -149,9 +157,11 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Cli, String> {
                     let db: f32 = v
                         .parse()
                         .map_err(|_| format!("--attenuation takes a number of dB, not \"{v}\""))?;
-                    if !(-100.0..=0.0).contains(&db) {
+                    // The denoiser's limit is a positive dB cap: 0 is no
+                    // suppression, 100 is none at all.
+                    if !(0.0..=100.0).contains(&db) {
                         return Err(format!(
-                            "--attenuation must be between -100 and 0 dB, not {db}"
+                            "--attenuation must be between 0 and 100 dB, not {db}"
                         ));
                     }
                     options.attenuation_db = Some(db);
@@ -161,6 +171,16 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Cli, String> {
                 "mute" => options.mode = Some(Mode::Mute),
                 "bypass" => options.mode = Some(Mode::Bypass),
                 "portable" => options.portable = true,
+                "gui-smoke" => {
+                    let v = take_value("gui-smoke", inline, &argv, &mut i)?;
+                    let frames: u32 = v
+                        .parse()
+                        .map_err(|_| format!("--gui-smoke takes a frame count, not \"{v}\""))?;
+                    if frames == 0 {
+                        return Err("--gui-smoke needs at least one frame".to_string());
+                    }
+                    options.gui_smoke = Some(frames);
+                }
                 _ => return Err(format!("unknown option --{key} (try `hushmic --help`)")),
             }
         } else if arg == "-h" {
@@ -179,6 +199,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Cli, String> {
             return Err(format!("unknown option {arg} (try `hushmic --help`)"));
         } else if command.is_none() {
             command = Some(match arg.as_str() {
+                "gui" | "window" => Command::Gui,
                 "run" => Command::Run,
                 "devices" => Command::Devices,
                 "clean" => Command::Clean,
@@ -199,7 +220,8 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Cli, String> {
         i += 1;
     }
 
-    let command = command.unwrap_or(Command::Run);
+    // No arguments: the window, because that is what this program is for now.
+    let command = command.unwrap_or(Command::Gui);
     match command {
         Command::Clean => {
             if positional.len() != 2 {
@@ -239,13 +261,15 @@ mod tests {
     }
 
     #[test]
-    fn no_arguments_means_run() {
-        assert_eq!(args(&[]).command, Command::Run);
+    fn no_arguments_opens_the_window() {
+        assert_eq!(args(&[]).command, Command::Gui);
     }
 
     #[test]
     fn every_command_word_is_recognised() {
         for (word, expected) in [
+            ("gui", Command::Gui),
+            ("window", Command::Gui),
             ("run", Command::Run),
             ("devices", Command::Devices),
             ("doctor", Command::Doctor),
@@ -290,7 +314,11 @@ mod tests {
     fn bad_values_name_the_option() {
         assert!(err(&["run", "--model", "medium"]).contains("best or light"));
         assert!(err(&["run", "--attenuation", "loud"]).contains("number of dB"));
-        assert!(err(&["run", "--attenuation", "20"]).contains("between -100 and 0"));
+        assert!(err(&["run", "--attenuation", "120"]).contains("between 0 and 100"));
+        assert_eq!(
+            args(&["run", "--attenuation", "24"]).options.attenuation_db,
+            Some(24.0)
+        );
         assert!(err(&["run", "--nonsense"]).contains("unknown option"));
         assert!(err(&["dance"]).contains("unknown command"));
     }
@@ -312,6 +340,17 @@ mod tests {
         assert_eq!(args(&["run", "--help"]).command, Command::Help);
         assert_eq!(args(&["-V"]).command, Command::Version);
         assert_eq!(args(&["clean", "--help"]).command, Command::Help);
+    }
+
+    #[test]
+    fn the_gui_smoke_flag_counts_frames() {
+        assert_eq!(args(&["--gui-smoke", "30"]).options.gui_smoke, Some(30));
+        assert_eq!(
+            args(&["gui", "--gui-smoke=5"]).options.gui_smoke,
+            Some(5)
+        );
+        assert!(err(&["--gui-smoke", "0"]).contains("at least one frame"));
+        assert!(err(&["--gui-smoke", "soon"]).contains("frame count"));
     }
 
     #[test]

@@ -54,7 +54,13 @@ src/config.rs    hushmic.toml (portable: beside the exe)
 src/devices.rs   WASAPI endpoint enumeration and name matching
 src/audio.rs     the 48 kHz mono contract: downmix, resample, rings, stream building
 src/engine.rs    hushmic-denoiser on ONNX Runtime, hop feeding, whole-buffer cleaning
-src/run.rs       live pipeline: capture -> worker -> engine -> virtual cable
+src/live.rs      the running pipeline: capture -> worker -> engine -> EQ -> cable,
+                 with the controls and meters the window and `run` share
+src/run.rs       `hushmic run`: that pipeline with no window, until Ctrl-C
+src/eq.rs        the ten-band equaliser (RBJ peaking biquads, five presets)
+src/meters.rs    levels with VU ballistics and the spectrum (rustfft)
+src/gui.rs       the window: strength, equaliser, meters, settings (eframe/egui)
+src/console.rs   hides the console window when it is only in the way
 src/clean.rs     WAV in, WAV out
 src/selftest.rs  synthetic signal, measured in dBFS (what CI runs)
 src/doctor.rs    the report to attach to a bug report

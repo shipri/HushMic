@@ -1,24 +1,30 @@
-//! HushMic for Windows: the port of the Linux app's engine, its noise
-//! suppression and its virtual microphone, without PipeWire.
+//! HushMic for Windows: the port of the Linux app's engine, its window, its
+//! noise suppression and its virtual microphone, without PipeWire.
 //!
 //! What is here, in one place, so nobody has to guess:
 //!
-//! * `run`     microphone -> DPDFNet -> a virtual cable (VB-CABLE)
+//! * `gui`     the window: strength, equaliser, levels and settings
+//! * `run`     the same pipeline with no window: microphone -> DPDFNet ->
+//!             a virtual cable (VB-CABLE), until Ctrl-C
 //! * `clean`   a WAV file through the same engine
 //! * `doctor`  what this machine has and whether it works
 //! * `selftest` the engine on a synthetic signal (this is what CI runs)
 //!
-//! What is not here yet: the window, the tray icon and "clean a file" for
-//! anything but WAV. The Linux build has them; this port starts at the part
-//! that makes the microphone usable.
+//! What is not here yet: the tray icon, "clean a file" for anything but WAV,
+//! and the translations. The Linux build has them.
 
 mod audio;
 mod clean;
 mod cli;
 mod config;
+mod console;
 mod devices;
 mod doctor;
 mod engine;
+mod eq;
+mod gui;
+mod live;
+mod meters;
 mod paths;
 mod run;
 mod selftest;
@@ -64,6 +70,12 @@ fn real_main() -> Result<ExitCode, String> {
             return Ok(ExitCode::SUCCESS);
         }
         _ => {}
+    }
+
+    // The window is the default; a console left over from a double-click is
+    // just a black rectangle next to it.
+    if cli.command == Command::Gui {
+        console::hide_own();
     }
 
     let layout = Layout::discover()?;
@@ -132,13 +144,17 @@ fn real_main() -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Gui => {
+            gui::run(layout, config_path, cfg, cli.options.gui_smoke)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Run => {
             let targets = run::pick(
                 &cfg,
                 cli.options.input.as_deref(),
                 cli.options.output.as_deref(),
             )?;
-            run::run(&layout, &settings, targets)?;
+            run::run(&cfg, &layout, &settings, targets)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Help | Command::Version => unreachable!("handled above"),

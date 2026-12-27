@@ -7,11 +7,13 @@ exactly where the differences are.
 
 Start with the caveat, because it sets expectations for everything below:
 
-> The Windows port is at the stage where **the engine, the live microphone and
-> WAV file cleaning work**. It is a command-line program in a portable zip: no
-> window, no tray icon, no installer, no USB microphone driver of its own. If
-> you want the finished product today, run Linux; if you want your microphone
-> cleaned on Windows, this works.
+> The Windows port is at the stage where **the window, the engine, the live
+> microphone and WAV file cleaning work**. It is a portable zip with no
+> installer and no admin rights: a window with a strength control, a ten-band
+> equaliser, level meters and settings. It still has no tray icon and no USB
+> microphone driver of its own, and it cleans WAV files only. If you want the
+> finished product today, run Linux; if you want your microphone cleaned on
+> Windows, this works.
 
 ## Install
 
@@ -23,11 +25,10 @@ There is nothing to install. The zip is the whole program.
 2. Install [VB-CABLE](https://vb-audio.com/Cable/) (free). Run
    `VBCABLE_Setup_x64.exe` as administrator. If the setup asks for a restart,
    it can wait.
-3. Run, from the unpacked folder:
-
-   ```powershell
-   .\hushmic.exe run
-   ```
+3. Run `hushmic.exe`: a window opens, and HushMic starts cleaning straight
+   away. (From a terminal, `hushmic.exe` with no arguments opens the same
+   window; `hushmic.exe run` runs with no window at all, which is what a
+   script or a login task wants.)
 
 4. In Zoom, Google Meet, Teams, Discord, OBS or your browser, pick
    **CABLE Output (VB-Audio Virtual Cable)** as the microphone.
@@ -35,6 +36,38 @@ There is nothing to install. The zip is the whole program.
 Keep the folder: `hushmic.toml` (your settings) lives in it, because the zip
 ships `portable.txt`. Delete the folder and every trace is gone; nothing is
 written to the registry, no service is installed, nothing starts with Windows.
+
+## The window
+
+One window, three pages, and nothing that needs a manual.
+
+**Live** is what a call needs:
+
+* **Strength**, the same five steps as the Linux app's tray menu: *Off* (apps
+  hear the raw microphone), *Gentle* (6 dB), *Medium* (12 dB), *Strong* (24 dB,
+  the default) and *Maximum* (100 dB: the pauses go silent too). A step is a
+  cap on how far everything that is not your voice may drop, so the same
+  setting behaves the same way whatever the room is doing.
+* **Mute** and **Bypass**. Mute sends silence; bypass sends your raw voice. The
+  engine keeps running either way, so flipping back is instant.
+* **Meters**: the microphone and the cable, each with a spectrum and a level bar
+  with a peak-hold marker. They are what tells you whether Windows is picking
+  up the right microphone at a sane level.
+
+**Equaliser** is ten bands (31 Hz to 16 kHz, ±12 dB) with five presets —
+Flat, Voice, Warm, Broadcast, Laptop mic. Drag a band off a preset and the
+dropdown says *Custom*. The filter keeps its state while you drag, so moving a
+slider does not click.
+
+**Settings** is everything else: the microphone and output device, Best
+(DPDFNet 8) or Light (DPDFNet 2) model, the voice-hold switch for keeping
+voices farther from the microphone out, a dark or light window, and where this
+copy and its files are. *Restore defaults* puts the settings back.
+
+Every change is saved to `hushmic.toml` a second after you stop dragging, so
+the next start is the same as the last one. The window talks to the audio
+through one pipeline: a slow frame cannot glitch the microphone, and closing the
+window stops it.
 
 ### Why a virtual cable at all
 
@@ -72,7 +105,8 @@ and `selftest` work without one).
 ## Commands
 
 ```powershell
-hushmic                        # same as `hushmic run`
+hushmic                        # the window
+hushmic run                    # the same pipeline with no window, until Ctrl-C
 hushmic run --model light      # the smaller model: about half the CPU
 hushmic run --input usb        # part of the microphone's name
 hushmic run --output "CABLE Input"
@@ -82,8 +116,13 @@ hushmic init                   # write hushmic.toml next to the exe
 ```
 
 `hushmic --help` lists every option. The Linux build's command words that talk
-to PipeWire or to its window (`status`, `watch`, `mode`, `toggle`, `quit`,
+to PipeWire or to its tray (`status`, `watch`, `mode`, `toggle`, `quit`,
 `open-files`, `--tray`) do not exist here yet: there is no daemon to talk to.
+
+## Settings
+
+The window's Settings page writes these; by hand, `hushmic.toml` beside the exe
+(written by `hushmic init`) takes the same keys:
 
 ### Settings
 
@@ -93,23 +132,32 @@ to PipeWire or to its window (`status`, `watch`, `mode`, `toggle`, `quit`,
 input = "usb"              # part of the microphone's name
 output = "CABLE Input"     # where the cleaned voice goes
 model = "best"             # best = dpdfnet8, light = dpdfnet2
-attenuation_db = -20.0     # how quiet everything that is not your voice may get
+attenuation_db = 24.0      # strength, in dB: 0 off, 6 gentle, 12 medium,
+                           # 24 strong, 100 maximum
 voice_hold = true          # keep voices farther from the microphone out
+theme = "dark"             # dark or light
+eq_enabled = true          # the ten-band equaliser
+eq_gains = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]  # 31 Hz .. 16 kHz
 ```
 
-Command-line options win over the file, the file wins over the defaults.
+Command-line options win over the file, the file wins over the defaults. A
+window that is running owns the file: it writes it a second after the last
+change, so editing it by hand while HushMic runs is pointless.
 
 ## What is different from the Linux build
 
 | | Linux | Windows (this port) |
 | --- | --- | --- |
 | Microphone appears by itself | yes (PipeWire node) | no: plays into VB-CABLE |
-| Window, tray icon, first-run walkthrough | yes | **no** (command line only) |
+| Window | yes (live/settings/equaliser pages) | yes: strength, ten-band equaliser, meters, settings |
+| Tray icon, first-run walkthrough | yes | **no** |
+| Strength control | tray menu, five steps | window, the same five steps |
+| Equaliser | yes | yes: ten bands, five presets |
 | Latency | 80 ms | about 80-100 ms (engine's 50 ms plus device buffers) |
 | Model | DPDFNet 8, falls back to DPDFNet 2 when the CPU is busy | DPDFNet 8, or DPDFNet 2 with `--model light`; no automatic switch yet |
 | Native inference engine (about half the CPU of ONNX) | yes on x86-64 Linux | **no**: that engine is GCC/Linux-only, so the port runs ONNX Runtime |
 | File cleaning | MP3, M4A, FLAC, Opus, OGG, WAV, video via ffmpeg | **WAV only**, 48 kHz mono float out |
-| `hushmic` commands | full set, control socket, `--json` | `run`, `clean`, `devices`, `doctor`, `selftest`, `init` |
+| `hushmic` commands | full set, control socket, `--json` | `gui`, `run`, `clean`, `devices`, `doctor`, `selftest`, `init` |
 | Translations | 9 languages | English only: the texts of this port are not in the Fluent catalogues yet |
 | Autostart, global shortcuts, EasyEffects plugin, KDE/GNOME integration | yes | no |
 
@@ -117,6 +165,16 @@ The engine itself — the DPDFNet model, the same `hushmic-denoiser` crate — i
 identical, so the audio quality is the same as Linux's.
 
 ## Troubleshooting
+
+**The window does not open** — it needs Direct3D 12, which every Windows 10
+and 11 machine has; in a remote session or a virtual machine with no GPU,
+Windows' own software renderer (WARP) is used instead, which is slower but
+works. If the message names an adapter, update the graphics driver. Meanwhile
+`hushmic run` is the same pipeline without a window.
+
+**Apps hear nothing though the meters move** — they are recording from your
+real microphone rather than the cable: pick **CABLE Output** inside the app,
+and leave Windows' *default* microphone alone.
 
 **`no virtual cable found`** — VB-CABLE is not installed, or Windows has it
 disabled: run `hushmic devices`, check `CABLE Input` is listed, and look for it
@@ -213,8 +271,8 @@ In the order that would help most:
 1. The USB microphone driver (`usbip-win2` plus a signed audio driver, as the
    Windows texts in the translation catalogues describe), so no VB-CABLE is
    needed and the voice arrives as *HushMic microphone*.
-2. The window and the tray icon, which is most of the Linux app's UI layer
-   ported to Windows rather than written again.
+2. The tray icon: turn the cleaning off, change the strength and see whether
+   apps are hearing you without the window in the way.
 3. Every format the Linux build cleans: the decoding is already pure Rust in
    the Linux crate (`symphonia`), and saving keeps a video's picture through
    ffmpeg.

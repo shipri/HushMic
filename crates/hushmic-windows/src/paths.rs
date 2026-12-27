@@ -87,6 +87,12 @@ impl Layout {
         Ok(Layout { root, portable })
     }
 
+    /// A layout rooted at `root`, for tests and for code that has already
+    /// resolved the folder (no executable to look at).
+    pub fn at(root: PathBuf, portable: bool) -> Layout {
+        Layout { root, portable }
+    }
+
     /// The exe's directory.
     pub fn root(&self) -> &Path {
         &self.root

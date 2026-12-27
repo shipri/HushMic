@@ -46,3 +46,10 @@ toml = "0.8"
 directories = "6"
 # Ctrl-C in the console ends `run` and restores silence on the output.
 ctrlc = "3"
+# The window. The same eframe/egui the Linux app uses (crates/hushmic/Cargo.toml
+# pins 0.33.3), differing only in the renderer: Direct3D 12 rather than OpenGL,
+# because every Windows 10 machine has it (WARP, its software device, covers
+# remote sessions and virtual machines that have no GPU at all).
+eframe = { version = "0.33.3", default-features = false, features = ["wgpu", "default_fonts"] }
+# The spectrum above each meter: one 1024-point FFT per 10 ms hop.
+rustfft = "6.4"
