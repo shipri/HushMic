@@ -210,6 +210,20 @@ pub const PRESETS: [(&str, [f32; 10]); 5] = [
     ),
 ];
 
+/// The preset these gains are, if they are exactly one: the window shows it in
+/// its dropdown, so a fader dragged back onto a preset says so.
+pub fn matching_preset(gains_db: &[f32; 10]) -> Option<&'static str> {
+    PRESETS
+        .iter()
+        .find(|(_, gains)| {
+            gains
+                .iter()
+                .zip(gains_db.iter())
+                .all(|(preset, actual)| (preset - actual).abs() < 0.01)
+        })
+        .map(|(name, _)| *name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +248,20 @@ mod tests {
         bank.process(&mut output);
         let skip = 4_000;
         20.0 * (rms(&output[skip..]) / rms(&input[skip..])).log10()
+    }
+
+    #[test]
+    fn a_preset_is_named_after_the_curve_it_sets() {
+        assert_eq!(matching_preset(&[0.0; 10]), Some("Flat"));
+        let mut bank = EqBank::new(48_000.0);
+        for (name, _) in PRESETS {
+            bank.apply_preset(name);
+            assert_eq!(matching_preset(&bank.gains_db), Some(name), "{name}");
+        }
+        // One band off is Custom.
+        let mut custom = [0.0f32; 10];
+        custom[3] = 2.5;
+        assert_eq!(matching_preset(&custom), None);
     }
 
     #[test]

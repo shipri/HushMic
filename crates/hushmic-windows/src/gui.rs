@@ -1347,12 +1347,13 @@ pub fn run(
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
-    eframe::run_native(
-        "HushMic",
-        options,
-        Box::new(move |cc| Ok(Box::new(HushMic::new(cc, layout, config_path, cfg, smoke)))),
-    )
-    .map_err(|e| format!("cannot open the window: {e}"))
+    let creator = move |cc: &eframe::CreationContext<'_>| {
+        let app: Box<dyn eframe::App> =
+            Box::new(HushMic::new(cc, layout, config_path, cfg, smoke));
+        Ok(app)
+    };
+    eframe::run_native("HushMic", options, Box::new(creator))
+        .map_err(|e| format!("cannot open the window: {e}"))
 }
 
 #[cfg(test)]

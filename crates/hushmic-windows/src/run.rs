@@ -4,7 +4,7 @@
 //! same one. This module is the command line's share of it: pick the devices,
 //! start a session, print what is running, and wait for Ctrl-C.
 
-pub use crate::live::{pick, no_cable, not_found, Targets};
+pub use crate::live::{no_cable, not_found, pick, Targets};
 
 use crate::config::{self, Config};
 use crate::engine::Settings;
@@ -12,8 +12,29 @@ use crate::live::{Controls, Session};
 use crate::paths::Layout;
 
 /// Run the live pipeline until Ctrl-C.
-pub fn run(cfg: &Config, layout: &Layout, settings: &Settings, targets: Targets) -> Result<(), String> {
+pub fn run(
+    cfg: &Config,
+    layout: &Layout,
+    settings: &Settings,
+    targets: Targets,
+) -> Result<(), String> {
     let controls = Controls::from_config(cfg);
+    // Read the controls into words before they go into the session: the
+    // session owns them from then on, and only it can change them.
+    let strength_db = cfg.attenuation_db.unwrap_or(config::STRENGTH_STRONG_DB);
+    let strength = format!(
+        "{} ({} dB)",
+        config::strength_label(strength_db),
+        strength_db as i32
+    );
+    let equaliser = if controls.eq.is_bypassed() {
+        "off"
+    } else if controls.eq.is_flat() {
+        "on, flat"
+    } else {
+        "on, not flat"
+    };
+
     let mut session = Session::start(layout, settings, targets, controls)?;
 
     println!("hushmic - cleaning your microphone");
@@ -29,19 +50,8 @@ pub fn run(cfg: &Config, layout: &Layout, settings: &Settings, targets: Targets)
         "  engine      {} - {:.0} ms",
         session.engine_name, session.latency_ms
     );
-    println!(
-        "  strength    {} ({} dB)",
-        config::strength_label(cfg.attenuation_db.unwrap_or(config::STRENGTH_STRONG_DB)),
-        cfg.attenuation_db.unwrap_or(config::STRENGTH_STRONG_DB) as i32
-    );
-    let eq = &controls.eq;
-    if eq.is_bypassed() {
-        println!("  equaliser   off");
-    } else if eq.is_flat() {
-        println!("  equaliser   on, flat");
-    } else {
-        println!("  equaliser   on, not flat");
-    }
+    println!("  strength    {strength}");
+    println!("  equaliser   {equaliser}");
     println!("Press Ctrl-C to stop. `hushmic` with no arguments opens the window.");
 
     let (tx, rx) = std::sync::mpsc::channel();
