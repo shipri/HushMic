@@ -53,7 +53,7 @@ Every option is described in:
 
 What this build is
 ------------------
-This is the 1.1.0 Windows port. The window, the audio engine, the live
+This is the 1.2.0 Windows port. The window, the audio engine, the live
 microphone path and WAV file cleaning work. The Linux app's tray icon and its
 own virtual microphone driver are not part of it yet, so the port plays into
 VB-CABLE instead. Expect it to be labelled as such in the release notes.

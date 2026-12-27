@@ -13,7 +13,7 @@
 #
 # Usage:
 #   .\packaging\windows\test-portable.ps1
-#   .\packaging\windows\test-portable.ps1 -Zip dist\windows\hushmic-1.1.0-windows-x86_64.zip -Keep
+#   .\packaging\windows\test-portable.ps1 -Zip dist\windows\hushmic-1.2.0-windows-x86_64.zip -Keep
 #
 [CmdletBinding()]
 param(
@@ -64,17 +64,32 @@ function Invoke-HushMicTimed {
     $ErrorActionPreference = 'Continue'
     $out = Join-Path $Work ("smoke-" + [Guid]::NewGuid().ToString('n') + ".log")
     $err = "$out.err"
+    New-Item -ItemType File -Force -Path $out | Out-Null
+    New-Item -ItemType File -Force -Path $err | Out-Null
     try {
-        $process = Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru -NoNewWindow `
+        $process = Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru `
             -RedirectStandardOutput $out -RedirectStandardError $err
+        if ($null -eq $process) {
+            return [pscustomobject]@{ Output = 'Start-Process returned nothing'; Code = -1 }
+        }
         if (-not $process.WaitForExit($Seconds * 1000)) {
             try { $process.Kill() } catch { }
             return [pscustomobject]@{ Output = "timed out after $Seconds s"; Code = -1 }
         }
-        $text = @()
-        if (Test-Path -LiteralPath $out) { $text += Get-Content -LiteralPath $out }
-        if (Test-Path -LiteralPath $err) { $text += Get-Content -LiteralPath $err }
-        return [pscustomobject]@{ Output = ($text -join [Environment]::NewLine); Code = $process.ExitCode }
+        # The redirects are pumped by another thread: give them a moment
+        # before the files are read, or a short run reads as no output at all.
+        Start-Sleep -Milliseconds 250
+        $lines = @()
+        foreach ($file in @($out, $err)) {
+            if (Test-Path -LiteralPath $file) {
+                $lines += @(Get-Content -LiteralPath $file -ErrorAction SilentlyContinue)
+            }
+        }
+        $code = $process.ExitCode
+        return [pscustomobject]@{
+            Output = (($lines | Where-Object { $_ -ne $null }) -join [Environment]::NewLine).Trim()
+            Code   = $code
+        }
     }
     finally {
         $ErrorActionPreference = $previous
@@ -189,17 +204,19 @@ try {
     # there is no GPU). A CI runner may have neither, so a failure here is
     # reported and not enforced; `cargo test` draws every page of the window
     # with no window at all (gui::tests::every_page_draws), which is where a
-    # broken layout actually fails the build.
+    # broken layout actually fails the build. The result goes out as an
+    # annotation because the raw log lives somewhere no API will read it.
     $run = Invoke-HushMicTimed -Arguments @('--gui-smoke', '60') -Seconds 120
-    Write-Host $run.Output
-    if ($run.Code -eq 0 -and $run.Output -match 'the window drew 60 frames') {
+    $code = if ($null -eq $run.Code) { 'no exit code' } else { "exit $($run.Code)" }
+    $text = if ([string]::IsNullOrWhiteSpace($run.Output)) { '(no output)' } else { $run.Output }
+    Write-Host "window smoke: $code"
+    Write-Host "window smoke output: $text"
+    if ($run.Code -eq 0 -and $text -match 'the window drew 60 frames') {
         Ok 'the window opened, drew 60 frames and closed itself'
     }
     else {
-        # An annotation, not just a log line: the raw log lives in blob storage,
-        # which some clients cannot read, and this result is worth seeing.
-        Write-Host "::warning::no window in this session (exit $($run.Code)): $($run.Output)"
-        Write-Host "note  that is expected on a runner with no desktop; the drawing itself is covered by cargo test" -ForegroundColor Yellow
+        Write-Host "::warning::no window in this session ($code): $text"
+        Write-Host "note  expected on a runner with no desktop; the drawing itself is covered by cargo test" -ForegroundColor Yellow
     }
 
     # --- clean --------------------------------------------------------------
