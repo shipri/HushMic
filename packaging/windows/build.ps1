@@ -113,6 +113,8 @@ function Get-PinnedFile {
         if ($curl) {
             Write-Host "   curl.exe ($($curl.Source))"
             # Start-Process, not `& curl.exe`: curl writes its progress meter
+            # -L: release assets answer 302 to a CDN; without it curl writes
+            # the empty redirect body and exits 0.
             # to stderr, and Windows PowerShell 5.1 turns a native program's
             # stderr into error records that terminate the script under
             # $ErrorActionPreference = 'Stop'. -sS silences the meter and keeps
@@ -121,7 +123,7 @@ function Get-PinnedFile {
             $errFile = "$partial.err"
             $outFile = "$partial.out"
             $curlArgs = @(
-                '-fsS', '--retry', '2', '--retry-delay', '2', '--connect-timeout', '30',
+                '-fsSL', '--retry', '2', '--retry-delay', '2', '--connect-timeout', '30',
                 '--write-out', ('"' + '%{http_code} %{size_download} %{content_type}' + '"'),
                 '-o', ('"' + $partial + '"'), ('"' + $Url + '"')
             )
