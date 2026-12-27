@@ -31,9 +31,10 @@ pub const STRENGTHS: [(&str, f32); 5] = [
 
 /// Which of the strengths a stored value is nearest to.
 ///
-/// A file written by hand may hold, say, 18 dB; the window has five buttons,
+/// A file written by hand may hold, say, 20 dB; the window has five buttons,
 /// so it shows the nearest one and leaves the file's value alone until a button
-/// is pressed.
+/// is pressed. A value exactly between two (18 dB is) takes the lower: a
+/// hand-written number should not be shown as more suppression than it is.
 pub fn strength_index(db: f32) -> usize {
     let mut best = 0;
     let mut best_err = f32::MAX;
@@ -189,7 +190,8 @@ mod tests {
         assert_eq!(strength_index(0.0), 0, "no limit is Off");
         assert_eq!(strength_index(6.0), 1);
         assert_eq!(strength_index(100.0), 4);
-        assert_eq!(strength_index(18.0), 3, "18 dB is nearer Strong than Medium");
+        assert_eq!(strength_index(20.0), 3, "20 dB is nearer Strong than Medium");
+        assert_eq!(strength_index(18.0), 2, "18 dB is a tie, and takes the lower");
         assert_eq!(strength_index(-5.0), 0, "below Off is still Off");
         assert_eq!(strength_label(24.0), "Strong");
         assert_eq!(strength_label(0.0), "Off");

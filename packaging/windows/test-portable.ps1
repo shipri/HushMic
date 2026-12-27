@@ -196,7 +196,9 @@ try {
         Ok 'the window opened, drew 60 frames and closed itself'
     }
     else {
-        Write-Host "note  no window in this session (exit $($run.Code)): $($run.Output)" -ForegroundColor Yellow
+        # An annotation, not just a log line: the raw log lives in blob storage,
+        # which some clients cannot read, and this result is worth seeing.
+        Write-Host "::warning::no window in this session (exit $($run.Code)): $($run.Output)"
         Write-Host "note  that is expected on a runner with no desktop; the drawing itself is covered by cargo test" -ForegroundColor Yellow
     }
 
